@@ -61,4 +61,24 @@ describe("sanitizeOutboundText", () => {
     expect(result).not.toMatch(/assistant to=final/i);
     expect(result).toContain("Actual reply");
   });
+
+  it("strips [[reply_to:*]] tags", () => {
+    const text = "[[reply_to:1578]] Hey Matt.";
+    expect(sanitizeOutboundText(text)).toBe("Hey Matt.");
+  });
+
+  it("strips [[reply_to_current]] tags", () => {
+    const text = "[[reply_to_current]] Hello!";
+    expect(sanitizeOutboundText(text)).toBe("Hello!");
+  });
+
+  it("strips reply_to tags with spaces around the id", () => {
+    const text = "[[  reply_to:123  ]] Message";
+    expect(sanitizeOutboundText(text)).toBe("Message");
+  });
+
+  it("strips reply_to tags with non-numeric ids", () => {
+    const text = "[[reply_to:abc-123]] Message";
+    expect(sanitizeOutboundText(text)).toBe("Message");
+  });
 });
