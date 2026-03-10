@@ -7,7 +7,7 @@ import { stripAssistantInternalScaffolding } from "../../shared/text/assistant-v
 const INTERNAL_SEPARATOR_RE = /(?:#\+){2,}#?/g;
 const ASSISTANT_ROLE_MARKER_RE = /\bassistant\s+to\s*=\s*\w+/gi;
 const ROLE_TURN_MARKER_RE = /\b(?:user|system|assistant)\s*:\s*$/gm;
-const REPLY_TO_TAG_RE = /\[\[\s*reply_to(?::|_)(?:current|\d+)\s*\]\]\s*/gi;
+const REPLY_TO_TAG_RE = /\[\[\s*(?:reply_to_current|reply_to\s*:\s*[^\]\n]+)\s*\]\]\s*/gi;
 
 /**
  * Strip all assistant-internal scaffolding from outbound text before delivery.

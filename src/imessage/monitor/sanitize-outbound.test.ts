@@ -72,8 +72,13 @@ describe("sanitizeOutboundText", () => {
     expect(sanitizeOutboundText(text)).toBe("Hello!");
   });
 
-  it("strips reply_to tags with spaces and underscores", () => {
+  it("strips reply_to tags with spaces around the id", () => {
     const text = "[[  reply_to:123  ]] Message";
+    expect(sanitizeOutboundText(text)).toBe("Message");
+  });
+
+  it("strips reply_to tags with non-numeric ids", () => {
+    const text = "[[reply_to:abc-123]] Message";
     expect(sanitizeOutboundText(text)).toBe("Message");
   });
 });
