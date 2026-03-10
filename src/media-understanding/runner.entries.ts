@@ -451,21 +451,68 @@ export async function runProviderEntry(params: {
       timeoutMs,
     });
     const provider = getMediaUnderstandingProvider(providerId, params.providerRegistry);
-    const imageInput = {
-      buffer: media.buffer,
-      fileName: media.fileName,
-      mime: media.mime,
-      model: modelId,
-      provider: providerId,
-      prompt,
-      timeoutMs,
-      profile: entry.profile,
-      preferredProfile: entry.preferredProfile,
-      agentDir: params.agentDir,
-      cfg: params.cfg,
-    };
-    const describeImage = provider?.describeImage ?? describeImageWithModel;
-    const result = await describeImage(imageInput);
+
+    // Check if this is a plugin provider by checking the active plugin registry
+    // Use normalizeMediaProviderId (already imported at module level) for media alias rules
+    const { getActivePluginRegistry } = await import("../plugins/runtime.js");
+    const pluginRegistry = getActivePluginRegistry();
+    const isPluginProvider =
+      pluginRegistry?.mediaProviders.some(
+        (entry: { provider: { id: string } }) =>
+          normalizeMediaProviderId(entry.provider.id) === providerId,
+      ) ?? false;
+
+    let result: { text: string; model?: string };
+
+    if (isPluginProvider && provider?.describeImage) {
+      // For plugin providers, pass empty apiKey - plugins get credentials from their own config
+      // Cast to any since plugin type differs from core type
+      result = await (
+        provider.describeImage as (req: {
+          buffer: Buffer;
+          fileName: string;
+          mime?: string;
+          model: string;
+          provider: string;
+          prompt?: string;
+          timeoutMs: number;
+          profile?: string;
+          preferredProfile?: string;
+          agentDir: string;
+          apiKey?: string;
+        }) => Promise<{ text: string; model?: string }>
+      )({
+        buffer: media.buffer,
+        fileName: media.fileName,
+        mime: media.mime,
+        model: modelId,
+        provider: providerId,
+        prompt,
+        timeoutMs,
+        profile: entry.profile,
+        preferredProfile: entry.preferredProfile,
+        agentDir: params.agentDir,
+        apiKey: "", // Plugins should get credentials from config or environment
+      });
+    } else {
+      // Built-in provider uses cfg
+      const imageInput = {
+        buffer: media.buffer,
+        fileName: media.fileName,
+        mime: media.mime,
+        model: modelId,
+        provider: providerId,
+        prompt,
+        timeoutMs,
+        profile: entry.profile,
+        preferredProfile: entry.preferredProfile,
+        agentDir: params.agentDir,
+        cfg: params.cfg,
+      };
+      // For non-plugin providers, use their describeImage if available, otherwise built-in
+      const describeImageFn = provider?.describeImage ?? describeImageWithModel;
+      result = await describeImageFn(imageInput);
+    }
     return {
       kind: "image.description",
       attachmentIndex: params.attachmentIndex,
@@ -484,6 +531,16 @@ export async function runProviderEntry(params: {
   // so provider HTTP calls are routed through the proxy when configured.
   const fetchFn = resolveProxyFetchFromEnv();
 
+  // Check if this is a plugin provider by checking the active plugin registry
+  // Use normalizeMediaProviderId (already imported at module level) for media alias rules
+  const { getActivePluginRegistry } = await import("../plugins/runtime.js");
+  const pluginRegistry = getActivePluginRegistry();
+  const isPluginProvider =
+    pluginRegistry?.mediaProviders.some(
+      (entry: { provider: { id: string } }) =>
+        normalizeMediaProviderId(entry.provider.id) === providerId,
+    ) ?? false;
+
   if (capability === "audio") {
     if (!provider.transcribeAudio) {
       throw new Error(`Audio transcription provider "${providerId}" not available.`);
@@ -495,13 +552,26 @@ export async function runProviderEntry(params: {
       timeoutMs,
     });
     assertMinAudioSize({ size: media.size, attachmentIndex: params.attachmentIndex });
-    const { apiKeys, baseUrl, headers } = await resolveProviderExecutionContext({
-      providerId,
-      cfg,
-      entry,
-      config: params.config,
-      agentDir: params.agentDir,
-    });
+
+    let apiKeys: string[] = [];
+    let baseUrl: string | undefined;
+    let headers: Record<string, string> | undefined;
+
+    if (!isPluginProvider) {
+      // Standard auth for built-in providers
+      const auth = await resolveProviderExecutionContext({
+        providerId,
+        cfg,
+        entry,
+        config: params.config,
+        agentDir: params.agentDir,
+      });
+      apiKeys = auth.apiKeys;
+      baseUrl = auth.baseUrl;
+      headers = auth.headers;
+    }
+    // For plugin providers, pass empty auth - plugins get credentials from their config
+
     const providerQuery = resolveProviderQuery({
       providerId,
       config: params.config,
@@ -553,13 +623,26 @@ export async function runProviderEntry(params: {
       `Video attachment ${params.attachmentIndex + 1} base64 payload ${estimatedBase64Bytes} exceeds ${maxBase64Bytes}`,
     );
   }
-  const { apiKeys, baseUrl, headers } = await resolveProviderExecutionContext({
-    providerId,
-    cfg,
-    entry,
-    config: params.config,
-    agentDir: params.agentDir,
-  });
+
+  let apiKeys: string[] = [];
+  let baseUrl: string | undefined;
+  let headers: Record<string, string> | undefined;
+
+  if (!isPluginProvider) {
+    // Standard auth for built-in providers
+    const auth = await resolveProviderExecutionContext({
+      providerId,
+      cfg,
+      entry,
+      config: params.config,
+      agentDir: params.agentDir,
+    });
+    apiKeys = auth.apiKeys;
+    baseUrl = auth.baseUrl;
+    headers = auth.headers;
+  }
+  // For plugin providers, pass empty auth - plugins get credentials from their config
+
   const result = await executeWithApiKeyRotation({
     provider: providerId,
     apiKeys,
