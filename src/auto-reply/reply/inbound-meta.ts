@@ -124,7 +124,10 @@ export function buildInboundUserContextPrefix(ctx: TemplateContext): string {
         ? ctx.InboundHistory.length
         : undefined,
   };
+  // Only add the separator marker if we have actual conversation info to emit.
+  // This avoids making the metadata block unconditionally present.
   if (Object.values(conversationInfo).some((v) => v !== undefined)) {
+    (conversationInfo as Record<string, unknown>)._sep = true;
     blocks.push(
       [
         "Conversation info (untrusted metadata):",
